@@ -21,6 +21,11 @@ test("creates a room with a host and normalizes room codes", () => {
   assert.equal(engine.getRoom(" abc123 ")?.players[0].name, "Mai");
 });
 
+test("generates invite codes from a high-entropy unambiguous alphabet", () => {
+  const { room } = new RoomEngine().createRoom("Mai");
+  assert.match(room.code, /^[A-HJ-NP-Z2-9]{6}$/u);
+});
+
 test("rejects full rooms, duplicate names, invalid names, and malformed codes", () => {
   const engine = deterministicEngine();
   engine.createRoom("Mai");
@@ -85,4 +90,32 @@ test("keeps room chat memory bounded to the newest messages", () => {
   assert.equal(room.messages.length, MAX_ROOM_MESSAGES);
   assert.equal(room.messages[0].text, "message-1");
   assert.equal(room.messages.at(-1)?.text, `message-${MAX_ROOM_MESSAGES}`);
+});
+
+test("only the host starts a tycoon match and active rooms reject new players", () => {
+  const engine = deterministicEngine();
+  const { room, player: host } = engine.createRoom("Mai");
+  assert.throws(() => engine.startTycoonGame(room.code, host.id), (error) =>
+    error instanceof RoomError && error.code === "not_enough_players");
+  const { player: guest } = engine.joinRoom(room.code, "Lan");
+
+  assert.throws(() => engine.startTycoonGame(room.code, guest.id), (error) =>
+    error instanceof RoomError && error.code === "not_host");
+  assert.equal(engine.startTycoonGame(room.code, host.id).status, "playing");
+  assert.throws(() => engine.joinRoom(room.code, "An"), (error) =>
+    error instanceof RoomError && error.code === "room_in_progress");
+  assert.throws(() => engine.applyGameAction(room.code, guest.id, { type: "roll" }), (error) =>
+    error instanceof RoomError && error.code === "not_your_turn");
+});
+
+test("forfeiting during a match updates the server game and winner", () => {
+  const engine = deterministicEngine();
+  const { room, player: host } = engine.createRoom("Mai");
+  const { player: guest } = engine.joinRoom(room.code, "Lan");
+  engine.startTycoonGame(room.code, host.id);
+
+  const remaining = engine.removePlayer(room.code, guest.id);
+  assert.equal(remaining?.status, "finished");
+  assert.equal(remaining?.game?.winnerId, host.id);
+  assert.equal(remaining?.players.length, 1);
 });

@@ -18,6 +18,7 @@ button:disabled { cursor: not-allowed; opacity: .58; }
 button:focus-visible, a:focus-visible, input:focus-visible { outline: 3px solid #ffdc80; outline-offset: 3px; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 .shell { min-height: 100dvh; overflow: hidden; background: radial-gradient(ellipse at 68% 24%, #5e1f1b 0, transparent 38%), radial-gradient(ellipse at 12% 90%, #4a1715 0, transparent 36%), #25100f; }
+.gameplay-shell > .topbar { display: none; }
 .topbar { height: 78px; max-width: 1280px; margin: auto; padding: 0 32px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid #f7d88e20; }
 .brand { display: inline-flex; align-items: center; gap: 12px; color: var(--gold); text-decoration: none; font: 1.18rem "Paytone One", sans-serif; letter-spacing: .06em; }
 .brand b { color: #fff0d3; }
@@ -107,6 +108,10 @@ button:focus-visible, a:focus-visible, input:focus-visible { outline: 3px solid 
 .waiting-note b { color: #8e3327; }
 .waiting-ring { width: 20px; height: 20px; flex: none; border: 2px solid #c28b45; border-top-color: transparent; border-radius: 50%; animation: spin 1.4s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
+.start-game-button { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 48px; margin-top: 14px; padding: 0 15px; border: 0; border-radius: 11px; color: #362114; background: linear-gradient(120deg, #f3d37e, #d69a43); box-shadow: 0 4px 0 #97602b; font-weight: 800; }
+.start-game-button:not(:disabled):hover { filter: brightness(1.05); transform: translateY(-1px); }
+.start-game-button span { font-size: 1.2rem; }
+.host-wait { margin: 12px 0 0; color: #856d59; font-size: .79rem; text-align: center; }
 .chat-panel { padding: 0; overflow: hidden; }
 .chat-head { display: flex; align-items: center; justify-content: space-between; padding: 20px 22px; border-bottom: 1px solid #e1d2bc; }
 .chat-head h2 { margin: 0; font: 400 1.25rem "Paytone One", sans-serif; }

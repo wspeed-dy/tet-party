@@ -4,7 +4,7 @@ Các mốc được chia để mỗi phần có thể kiểm thử trước khi 
 
 1. **Nền tảng:** Vite/React client, Fastify/Socket.IO server, giao diện responsive và kiểm thử nền đã có. Còn schema PostgreSQL, CI và triển khai.
 2. **Phòng online:** tạo/tham gia phòng, mã mời, danh sách người chơi, chat giới hạn kích thước/tốc độ, chuyển host khi host rời và dọn phòng khi rỗng đã có trong RAM. Còn tài khoản, mật khẩu phòng, reconnect 120 giây, lưu bền vững, mời qua link và nhiều instance.
-3. **Cờ Tỷ Phú Sài Gòn:** engine, luật, UI bàn cờ và bot; chưa triển khai.
+3. **Cờ Tỷ Phú Sài Gòn:** bản chơi online đầu tiên đã có 24 ô, lượt server-authoritative, xúc xắc, mua đất, trả phí, thẻ sự kiện, nâng cấp nhà đồng đều, tạm giữ, phá sản và kết thúc ván. Còn bot, giao dịch/đấu giá tài sản, lưu ván và thêm kiểm thử luật cân bằng.
 4. **Ma Sói Standard:** chia vai theo cấu hình, chu kỳ ngày/đêm, hành động bí mật và lọc dữ liệu theo người nhận; chưa triển khai.
 5. **Tài khoản và Đồng:** session an toàn, wallet ledger giao dịch nguyên tử, quà tặng một lần và lịch sử; chưa triển khai.
 6. **Bốn trò còn lại:** Tiến lên, Xì dách, Bầu cua và Lô tô; chưa triển khai.

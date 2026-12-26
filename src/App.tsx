@@ -1,9 +1,17 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { io, type Socket } from "socket.io-client";
+import TycoonGame from "./TycoonGame";
+import type { TycoonAction, TycoonState } from "../server/tycoon-engine";
 
 type Player = { id: string; name: string; joinedAt: number };
 type Message = { id: string; playerId: string; playerName: string; text: string; sentAt: number };
-type Room = { code: string; hostId: string; status: "waiting"; players: Player[] };
+type Room = {
+  code: string;
+  hostId: string;
+  status: "waiting" | "playing" | "finished";
+  players: Player[];
+  game: TycoonState | null;
+};
 type RoomError = { code: string };
 
 const errorText: Record<string, string> = {
@@ -15,6 +23,19 @@ const errorText: Record<string, string> = {
   invalid_message: "Tin nhắn trống hoặc dài quá 280 ký tự.",
   rate_limited: "Bạn nhắn hơi nhanh. Chờ một chút rồi thử lại.",
   already_in_room: "Bạn đang ở trong một phòng.",
+  room_in_progress: "Ván đã bắt đầu; phòng không nhận thêm người.",
+  not_host: "Chỉ chủ phòng mới có thể bắt đầu ván.",
+  not_enough_players: "Cần ít nhất 2 người để bắt đầu ván.",
+  game_not_active: "Ván này đã kết thúc.",
+  not_your_turn: "Chưa đến lượt của bạn.",
+  invalid_action: "Thao tác này không hợp lệ ở giai đoạn hiện tại.",
+  not_a_property: "Không tìm thấy ô đất hợp lệ.",
+  not_for_sale: "Ô đất này đã có chủ.",
+  not_enough_coins: "Bạn chưa đủ điểm Đồng trong ván.",
+  property_not_owned: "Bạn không sở hữu ô đất này.",
+  set_incomplete: "Cần sở hữu đủ khu phố trước khi nâng cấp.",
+  build_order: "Hãy xây đồng đều giữa các ô trong cùng khu phố.",
+  max_houses: "Ô đất đã đạt giới hạn nâng cấp.",
   internal_error: "Có lỗi máy chủ. Hãy thử lại.",
 };
 
@@ -84,6 +105,26 @@ export default function App() {
     setDraft("");
   }
 
+  function startGame() {
+    setError("");
+    socket.timeout(5000).emit("game:start", (timeoutError: Error | null, result?: { ok: boolean; code?: string }) => {
+      if (timeoutError) setError("Máy chủ chưa phản hồi. Hãy thử lại.");
+      else if (!result?.ok) setError(errorText[result?.code ?? ""] ?? "Không thể bắt đầu ván.");
+    });
+  }
+
+  function sendGameAction(action: TycoonAction) {
+    setError("");
+    socket.timeout(5000).emit("game:action", { action }, (timeoutError: Error | null, result?: { ok: boolean; code?: string }) => {
+      if (timeoutError) setError("Máy chủ chưa phản hồi. Hãy thử lại.");
+      else if (!result?.ok) setError(errorText[result?.code ?? ""] ?? "Thao tác không thành công.");
+    });
+  }
+
+  function sendRoomMessage(text: string) {
+    socket.emit("chat:send", { text });
+  }
+
   function leaveRoom() {
     socket.emit("room:leave");
     setRoom(null);
@@ -93,7 +134,7 @@ export default function App() {
   }
 
   return (
-    <main className="shell">
+    <main className={`shell ${room?.status === "playing" || room?.status === "finished" ? "gameplay-shell" : ""}`}>
       <header className="topbar">
         <a className="brand" href="/" aria-label="Tết Party, sảnh chính">
           <span className="brand-mark" aria-hidden="true"><i /><i /><i /><i /><i /></span>
@@ -105,7 +146,18 @@ export default function App() {
         </div>
       </header>
 
-      {room ? (
+      {room?.game && room.status !== "waiting" ? (
+        <TycoonGame
+          code={room.code}
+          game={room.game}
+          selfId={selfId}
+          messages={messages}
+          error={error}
+          onAction={sendGameAction}
+          onMessage={sendRoomMessage}
+          onLeave={leaveRoom}
+        />
+      ) : room ? (
         <section className="room-view" aria-labelledby="room-heading">
           <div className="room-head">
             <button className="back-button" onClick={leaveRoom}>← <span>Rời phòng</span></button>
@@ -127,8 +179,14 @@ export default function App() {
               </ul>
               <div className="waiting-note">
                 <span className="waiting-ring" aria-hidden="true" />
-                <p>Phòng online và chat đang hoạt động.<br /><b>Gameplay đang được xây dựng</b>; chưa có nút bắt đầu giả.</p>
+                <p>Cờ Tỷ Phú Sài Gòn · 2–6 người.<br /><b>Chủ phòng bắt đầu khi mọi người sẵn sàng.</b></p>
               </div>
+              {room.hostId === selfId ? (
+                <button className="start-game-button" disabled={room.players.length < 2 || room.players.length > 6 || !connected} onClick={startGame}>
+                  {room.players.length < 2 ? "Đang chờ thêm bạn" : room.players.length > 6 ? "Phòng vượt quá 6 người" : "Bắt đầu Cờ Tỷ Phú"}
+                  <span aria-hidden="true">→</span>
+                </button>
+              ) : <p className="host-wait">Chờ chủ phòng bắt đầu ván.</p>}
             </section>
             <section className="chat-panel panel" aria-label="Chat trong phòng">
               <div className="chat-head"><h2>Trò chuyện</h2><span>{messages.length} tin</span></div>
@@ -180,7 +238,7 @@ export default function App() {
               <label htmlFor="join-name">Tên hiển thị</label>
               <input id="join-name" maxLength={24} required value={name} onChange={(event) => setName(event.target.value)} placeholder="Tên của bạn" autoComplete="nickname" />
               <label htmlFor="room-code">Mã phòng</label>
-              <input id="room-code" className="code-input" maxLength={6} minLength={6} required value={code} onChange={(event) => setCode(event.target.value.toUpperCase().replace(/[^A-Z0-9]/gu, ""))} placeholder="ABC123" autoCapitalize="characters" />
+              <input id="room-code" className="code-input" maxLength={6} minLength={6} required value={code} onChange={(event) => setCode(event.target.value.toUpperCase().replace(/[^A-Z0-9]/gu, ""))} placeholder="ABC234" autoCapitalize="characters" />
               <button className="secondary-button" disabled={!connected || busy}>{busy ? "Đang vào..." : "Tham gia phòng"} <span aria-hidden="true">→</span></button>
             </form>
           </div>

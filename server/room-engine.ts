@@ -1,9 +1,21 @@
 import { randomBytes, randomUUID } from "node:crypto";
+import {
+  TYCOON_MAX_PLAYERS,
+  TYCOON_MIN_PLAYERS,
+  TycoonError,
+  applyTycoonAction,
+  createTycoonGame,
+  forfeitTycoonPlayer,
+  type TycoonAction,
+  type TycoonErrorCode,
+  type TycoonState,
+} from "./tycoon-engine.ts";
 
 export const MAX_CHAT_LENGTH = 280;
 export const MAX_ROOM_MESSAGES = 200;
 export const MAX_ROOM_PLAYERS = 16;
 export const ROOM_CODE_LENGTH = 6;
+const ROOM_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
 export type RoomPlayer = {
   id: string;
@@ -22,10 +34,11 @@ export type ChatMessage = {
 export type Room = {
   code: string;
   hostId: string;
-  status: "waiting";
+  status: "waiting" | "playing" | "finished";
   createdAt: number;
   players: RoomPlayer[];
   messages: ChatMessage[];
+  game: TycoonState | null;
 };
 
 export type RoomErrorCode =
@@ -36,7 +49,11 @@ export type RoomErrorCode =
   | "duplicate_player"
   | "invalid_message"
   | "rate_limited"
-  | "already_in_room";
+  | "already_in_room"
+  | "room_in_progress"
+  | "not_host"
+  | "not_enough_players"
+  | TycoonErrorCode;
 
 export class RoomError extends Error {
   constructor(public readonly code: RoomErrorCode) {
@@ -62,8 +79,7 @@ export class RoomEngine {
   constructor(options: RoomEngineOptions = {}) {
     this.#now = options.now ?? Date.now;
     this.#createId = options.createId ?? randomUUID;
-    this.#createCode = options.createCode ?? (() =>
-      randomBytes(4).toString("hex").slice(0, ROOM_CODE_LENGTH).toUpperCase());
+    this.#createCode = options.createCode ?? createRoomCode;
     this.#maxPlayers = options.maxPlayers ?? MAX_ROOM_PLAYERS;
   }
 
@@ -76,6 +92,7 @@ export class RoomEngine {
       createdAt: this.#now(),
       players: [player],
       messages: [],
+      game: null,
     };
     this.#rooms.set(room.code, room);
     return { room, player };
@@ -83,6 +100,7 @@ export class RoomEngine {
 
   joinRoom(code: string, name: string): { room: Room; player: RoomPlayer } {
     const room = this.#getRoom(code);
+    if (room.status !== "waiting") throw new RoomError("room_in_progress");
     if (room.players.length >= this.#maxPlayers) throw new RoomError("room_full");
     const player = this.#newPlayer(name);
     if (room.players.some(({ name: existing }) => existing.toLocaleLowerCase() === player.name.toLocaleLowerCase())) {
@@ -90,6 +108,32 @@ export class RoomEngine {
     }
     room.players.push(player);
     return { room, player };
+  }
+
+  startTycoonGame(code: string, actorId: string): Room {
+    const room = this.#getRoom(code);
+    if (room.hostId !== actorId) throw new RoomError("not_host");
+    if (room.status !== "waiting") throw new RoomError("room_in_progress");
+    if (room.players.length < TYCOON_MIN_PLAYERS) throw new RoomError("not_enough_players");
+    if (room.players.length > TYCOON_MAX_PLAYERS) throw new RoomError("room_full");
+    room.game = createTycoonGame(room.players);
+    room.status = "playing";
+    return room;
+  }
+
+  applyGameAction(code: string, actorId: string, action: TycoonAction): Room {
+    const room = this.#getRoom(code);
+    if (room.status !== "playing" || !room.game) throw new RoomError("room_in_progress");
+    try {
+      room.game = applyTycoonAction(room.game, actorId, action);
+    } catch (error) {
+      if (error instanceof TycoonError) {
+        throw new RoomError(error.code);
+      }
+      throw error;
+    }
+    if (room.game.phase === "finished") room.status = "finished";
+    return room;
   }
 
   addMessage(code: string, playerId: string, rawText: string): ChatMessage {
@@ -120,6 +164,10 @@ export class RoomEngine {
   removePlayer(code: string, playerId: string): Room | undefined {
     const room = this.#rooms.get(this.#normalizeCode(code));
     if (!room) return undefined;
+    if (room.status === "playing" && room.game) {
+      room.game = forfeitTycoonPlayer(room.game, playerId);
+      if (room.game.phase === "finished") room.status = "finished";
+    }
     room.players = room.players.filter(({ id }) => id !== playerId);
     this.#messageTimes.delete(`${room.code}:${playerId}`);
     if (room.players.length === 0) {
@@ -132,15 +180,6 @@ export class RoomEngine {
 
   getRoom(code: string): Room | undefined {
     return this.#rooms.get(this.#normalizeCode(code));
-  }
-
-  listRooms(): Array<Pick<Room, "code" | "createdAt" | "players" | "status">> {
-    return [...this.#rooms.values()].map(({ code, createdAt, players, status }) => ({
-      code,
-      createdAt,
-      players: players.map(({ id, name, joinedAt }) => ({ id, name, joinedAt })),
-      status,
-    }));
   }
 
   #getRoom(code: string): Room {
@@ -172,6 +211,17 @@ export class RoomEngine {
     }
     throw new Error("Unable to allocate a unique room code");
   }
+}
+
+function createRoomCode() {
+  let code = "";
+  while (code.length < ROOM_CODE_LENGTH) {
+    for (const byte of randomBytes(12)) {
+      if (byte < 224) code += ROOM_CODE_ALPHABET[byte % ROOM_CODE_ALPHABET.length];
+      if (code.length === ROOM_CODE_LENGTH) break;
+    }
+  }
+  return code;
 }
 
 export function publicRoom(room: Room): Omit<Room, "messages"> {

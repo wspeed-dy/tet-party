@@ -2,6 +2,7 @@ import Fastify from "fastify";
 import cors from "@fastify/cors";
 import { Server as SocketServer, type Socket } from "socket.io";
 import { RoomEngine, RoomError, publicRoom } from "./room-engine.ts";
+import type { TycoonAction } from "./tycoon-engine.ts";
 
 const port = Number(process.env.PORT ?? 3001);
 const host = process.env.HOST ?? "0.0.0.0";
@@ -18,13 +19,6 @@ const io = new SocketServer(app.server, {
 await app.register(cors, { origin: allowedOrigins });
 
 app.get("/api/health", async () => ({ status: "ok" }));
-app.get("/api/rooms", async () => engine.listRooms().map((room) => ({
-  code: room.code,
-  status: room.status,
-  currentPlayers: room.players.length,
-  maxPlayers: 16,
-})));
-
 type RoomSocketData = { roomCode?: string; playerId?: string };
 type RoomSocket = Socket & { data: RoomSocketData };
 
@@ -41,12 +35,34 @@ function failureCode(error: unknown) {
   return error instanceof RoomError ? error.code : "internal_error";
 }
 
+function parseGameAction(value: unknown): TycoonAction {
+  if (!value || typeof value !== "object" || !("type" in value)) {
+    throw new RoomError("invalid_action");
+  }
+  const action = value as { type?: unknown; tileId?: unknown };
+  switch (action.type) {
+    case "roll":
+    case "buy":
+    case "pass":
+    case "end_turn":
+      return { type: action.type };
+    case "build":
+      if (typeof action.tileId === "number" && Number.isInteger(action.tileId)) {
+        return { type: "build", tileId: action.tileId };
+      }
+      throw new RoomError("invalid_action");
+    default:
+      throw new RoomError("invalid_action");
+  }
+}
+
 function broadcastRoom(code: string, selfId: string | null = null) {
   const room = engine.getRoom(code);
   if (!room) return;
   io.to(code).emit("room:state", {
     room: publicRoom(room),
     messages: room.messages,
+    game: room.game,
     selfId,
   });
 }
@@ -75,6 +91,7 @@ io.on("connection", (rawSocket) => {
       socket.emit("room:state", {
         room: publicRoom(room),
         messages: room.messages,
+        game: room.game,
         selfId: player.id,
       });
       ack?.({ ok: true, code: room.code });
@@ -98,6 +115,7 @@ io.on("connection", (rawSocket) => {
       socket.emit("room:state", {
         room: publicRoom(room),
         messages: room.messages,
+        game: room.game,
         selfId: player.id,
       });
       ack?.({ ok: true, code: room.code });
@@ -119,6 +137,35 @@ io.on("connection", (rawSocket) => {
       sendError(socket, error);
     }
   });
+
+  socket.on("game:start", (ack?: (result: { ok: boolean; code?: string }) => void) => {
+    try {
+      const { roomCode, playerId } = socket.data;
+      if (!roomCode || !playerId) throw new RoomError("room_not_found");
+      engine.startTycoonGame(roomCode, playerId);
+      broadcastRoom(roomCode);
+      ack?.({ ok: true });
+    } catch (error) {
+      sendError(socket, error);
+      ack?.({ ok: false, code: failureCode(error) });
+    }
+  });
+
+  socket.on(
+    "game:action",
+    (input: { action?: unknown }, ack?: (result: { ok: boolean; code?: string }) => void) => {
+      try {
+        const { roomCode, playerId } = socket.data;
+        if (!roomCode || !playerId) throw new RoomError("room_not_found");
+        engine.applyGameAction(roomCode, playerId, parseGameAction(input?.action));
+        broadcastRoom(roomCode);
+        ack?.({ ok: true });
+      } catch (error) {
+        sendError(socket, error);
+        ack?.({ ok: false, code: failureCode(error) });
+      }
+    },
+  );
 
   socket.on("room:leave", () => leaveRoom(socket));
   socket.on("disconnect", () => leaveRoom(socket));
