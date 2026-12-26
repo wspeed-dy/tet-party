@@ -5,16 +5,21 @@
 ## Đã có
 
 - Repository riêng tư `tet-party` đã được tạo.
-- README, kiến trúc đề xuất và lộ trình ban đầu.
+- Vite + React + TypeScript client, bố cục mobile-first và tùy chọn reduced motion.
+- Fastify + Socket.IO server với kiểm tra health.
+- Phòng chờ realtime: tạo/vào phòng bằng mã 6 ký tự, tối đa 16 người, chat 280 ký tự, giới hạn tốc độ chat, chuyển host khi host rời, xóa phòng rỗng.
+- Bốn unit test engine phòng; production client build và TypeScript check chạy được.
+- README, kiến trúc đề xuất và lộ trình.
 
 ## Chưa có
 
-- Mã nguồn client/server, giao diện chơi và tài sản hình ảnh.
+- Đồ họa game chất lượng phát hành, asset minh họa, animation game và SFX.
 - Tài khoản, PostgreSQL schema/migrations, wallet ledger và session.
-- Phòng multiplayer, chat, reconnect, Redis và game engines.
-- Admin, lì xì, kiểm thử, triển khai và số liệu hiệu năng.
+- Lưu phòng/chat bền vững, mật khẩu phòng, reconnect 120 giây, Redis và nhiều instance.
+- Sáu game engines, bot, gameplay và giao diện riêng từng game.
+- Admin, lì xì, CI, triển khai, stress test và số liệu latency.
 
-Không có chức năng game nào được xem là hoàn tất ở thời điểm này. Tệp engine được nhắc đến trong yêu cầu ban đầu không có nội dung mã nguồn khả dụng trong phiên, vì vậy chưa thể khôi phục từ đó.
+Chưa có gameplay nào hoàn tất. Phòng và chat hiện là lát cắt đầu tiên để kiểm tra kết nối; dữ liệu nằm trong RAM và mất khi server dừng. Không triển khai bản này như dịch vụ công khai production.
 
 ## Lựa chọn dữ liệu/realtime
 

@@ -1,0 +1,194 @@
+import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { io, type Socket } from "socket.io-client";
+
+type Player = { id: string; name: string; joinedAt: number };
+type Message = { id: string; playerId: string; playerName: string; text: string; sentAt: number };
+type Room = { code: string; hostId: string; status: "waiting"; players: Player[] };
+type RoomError = { code: string };
+
+const errorText: Record<string, string> = {
+  invalid_name: "Tên cần từ 1 đến 24 ký tự.",
+  invalid_code: "Mã phòng gồm 6 chữ cái hoặc số.",
+  room_not_found: "Không tìm thấy phòng này.",
+  room_full: "Phòng đã đủ người.",
+  duplicate_player: "Tên này đang được dùng trong phòng.",
+  invalid_message: "Tin nhắn trống hoặc dài quá 280 ký tự.",
+  rate_limited: "Bạn nhắn hơi nhanh. Chờ một chút rồi thử lại.",
+  already_in_room: "Bạn đang ở trong một phòng.",
+  internal_error: "Có lỗi máy chủ. Hãy thử lại.",
+};
+
+export default function App() {
+  const socket = useMemo<Socket>(() => io({ autoConnect: false }), []);
+  const [name, setName] = useState("");
+  const [code, setCode] = useState("");
+  const [room, setRoom] = useState<Room | null>(null);
+  const [selfId, setSelfId] = useState<string | null>(null);
+  const [messages, setMessages] = useState<Message[]>([]);
+  const [draft, setDraft] = useState("");
+  const [error, setError] = useState("");
+  const [connected, setConnected] = useState(socket.connected);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    const onConnect = () => setConnected(true);
+    const onDisconnect = () => {
+      setConnected(false);
+      setRoom(null);
+      setSelfId(null);
+      setMessages([]);
+      setError("Mất kết nối. Phòng tạm thời không được khôi phục; hãy nhập lại mã phòng nếu phòng còn mở.");
+    };
+    const onState = (payload: { room: Room; messages: Message[]; selfId: string | null }) => {
+      setRoom(payload.room);
+      setMessages(payload.messages);
+      if (payload.selfId) setSelfId(payload.selfId);
+    };
+    const onMessage = (message: Message) => setMessages((current) => [...current, message]);
+    const onError = ({ code: errorCode }: RoomError) => setError(errorText[errorCode] ?? "Không thể thực hiện thao tác.");
+
+    socket.on("connect", onConnect);
+    socket.on("disconnect", onDisconnect);
+    socket.on("room:state", onState);
+    socket.on("chat:message", onMessage);
+    socket.on("room:error", onError);
+    socket.connect();
+    return () => {
+      socket.off("connect", onConnect);
+      socket.off("disconnect", onDisconnect);
+      socket.off("room:state", onState);
+      socket.off("chat:message", onMessage);
+      socket.off("room:error", onError);
+      socket.disconnect();
+    };
+  }, [socket]);
+
+  function enterRoom(event: FormEvent, action: "room:create" | "room:join") {
+    event.preventDefault();
+    setError("");
+    setBusy(true);
+    socket.timeout(5000).emit(action, {
+      name,
+      ...(action === "room:join" ? { code } : {}),
+    }, (timeoutError: Error | null, result?: { ok: boolean; code?: string }) => {
+      setBusy(false);
+      if (timeoutError) setError("Máy chủ chưa phản hồi. Kiểm tra kết nối rồi thử lại.");
+      else if (!result?.ok) setError(errorText[result?.code ?? ""] ?? "Không thể vào phòng. Hãy thử lại.");
+    });
+  }
+
+  function sendMessage(event: FormEvent) {
+    event.preventDefault();
+    if (!draft.trim()) return;
+    socket.emit("chat:send", { text: draft });
+    setDraft("");
+  }
+
+  function leaveRoom() {
+    socket.emit("room:leave");
+    setRoom(null);
+    setSelfId(null);
+    setMessages([]);
+    setError("");
+  }
+
+  return (
+    <main className="shell">
+      <header className="topbar">
+        <a className="brand" href="/" aria-label="Tết Party, sảnh chính">
+          <span className="brand-mark" aria-hidden="true"><i /><i /><i /><i /><i /></span>
+          <span>TẾT <b>PARTY</b></span>
+        </a>
+        <div className={`connection ${connected ? "online" : ""}`} aria-live="polite">
+          <span className="connection-dot" />
+          {connected ? "Đã kết nối" : "Đang kết nối"}
+        </div>
+      </header>
+
+      {room ? (
+        <section className="room-view" aria-labelledby="room-heading">
+          <div className="room-head">
+            <button className="back-button" onClick={leaveRoom}>← <span>Rời phòng</span></button>
+            <div className="room-code"><small>MÃ PHÒNG</small><strong>{room.code}</strong></div>
+          </div>
+          <div className="room-content">
+            <section className="players-panel panel">
+              <p className="eyebrow">PHÒNG CHỜ</p>
+              <h1 id="room-heading">Bạn bè đã đến</h1>
+              <p className="muted">{room.players.length} người trong phòng · tối đa 16</p>
+              <ul className="player-list">
+                {room.players.map((player, index) => (
+                  <li key={player.id}>
+                    <span className={`avatar avatar-${index % 4}`} aria-hidden="true">{player.name.slice(0, 1).toLocaleUpperCase()}</span>
+                    <span className="player-name">{player.name}{player.id === selfId ? <small> BẠN</small> : null}</span>
+                    {player.id === room.hostId ? <span className="host-label">CHỦ PHÒNG</span> : null}
+                  </li>
+                ))}
+              </ul>
+              <div className="waiting-note">
+                <span className="waiting-ring" aria-hidden="true" />
+                <p>Phòng online và chat đang hoạt động.<br /><b>Gameplay đang được xây dựng</b>; chưa có nút bắt đầu giả.</p>
+              </div>
+            </section>
+            <section className="chat-panel panel" aria-label="Chat trong phòng">
+              <div className="chat-head"><h2>Trò chuyện</h2><span>{messages.length} tin</span></div>
+              <ol className="messages" aria-live="polite">
+                {messages.length === 0 ? <li className="empty-chat">Gửi lời chào đầu tiên cho cả phòng.</li> : null}
+                {messages.map((message) => (
+                  <li key={message.id} className={message.playerId === selfId ? "message mine" : "message"}>
+                    <b>{message.playerName}</b><span>{message.text}</span>
+                  </li>
+                ))}
+              </ol>
+              <form className="chat-form" onSubmit={sendMessage}>
+                <label className="sr-only" htmlFor="chat-message">Tin nhắn</label>
+                <input id="chat-message" maxLength={280} value={draft} onChange={(event) => setDraft(event.target.value)} placeholder="Nhắn gì đó..." />
+                <button className="send-button" type="submit" disabled={!draft.trim() || !connected} aria-label="Gửi tin nhắn">Gửi</button>
+              </form>
+            </section>
+          </div>
+        </section>
+      ) : (
+        <section className="lobby" aria-labelledby="welcome-heading">
+          <div className="hero">
+            <div className="hero-copy">
+              <p className="eyebrow">SẢNH BẠN BÈ</p>
+              <h1 id="welcome-heading">Tết vui,<br /><em>chơi cùng nhau.</em></h1>
+              <p className="hero-lead">Tạo phòng riêng, gửi mã cho bạn bè rồi cùng trò chuyện. Trò chơi sẽ mở khi gameplay hoàn thiện và được kiểm thử.</p>
+              <div className="coin-note"><span className="coin" aria-hidden="true">Đ</span><span>Đồng chỉ là điểm ảo.<br /><b>Không cược, không nạp, không rút.</b></span></div>
+            </div>
+            <div className="hero-art" aria-hidden="true">
+              <div className="lantern lantern-one"><i /></div><div className="lantern lantern-two"><i /></div>
+              <div className="fan"><i /><i /><i /><i /><i /><i /><span /></div>
+              <div className="art-glow" />
+              <div className="art-title">TẾT<br /><b>PARTY</b></div>
+            </div>
+          </div>
+          <div className="room-tools">
+            <form className="create-card" onSubmit={(event) => enterRoom(event, "room:create")}>
+              <p className="eyebrow">BẮT ĐẦU</p>
+              <h2>Tạo phòng mới</h2>
+              <p className="muted">Tạo một mã phòng để gửi riêng cho bạn bè.</p>
+              <label htmlFor="create-name">Tên hiển thị</label>
+              <input id="create-name" maxLength={24} required value={name} onChange={(event) => setName(event.target.value)} placeholder="Ví dụ: Mai" autoComplete="nickname" />
+              <button className="primary-button" disabled={!connected || busy}>{busy ? "Đang tạo..." : "Tạo phòng riêng"} <span aria-hidden="true">→</span></button>
+            </form>
+            <form className="join-card" onSubmit={(event) => enterRoom(event, "room:join")}>
+              <p className="eyebrow">ĐÃ ĐƯỢC MỜI?</p>
+              <h2>Vào phòng bạn bè</h2>
+              <p className="muted">Nhập mã 6 ký tự được chia sẻ với bạn.</p>
+              <label htmlFor="join-name">Tên hiển thị</label>
+              <input id="join-name" maxLength={24} required value={name} onChange={(event) => setName(event.target.value)} placeholder="Tên của bạn" autoComplete="nickname" />
+              <label htmlFor="room-code">Mã phòng</label>
+              <input id="room-code" className="code-input" maxLength={6} minLength={6} required value={code} onChange={(event) => setCode(event.target.value.toUpperCase().replace(/[^A-Z0-9]/gu, ""))} placeholder="ABC123" autoCapitalize="characters" />
+              <button className="secondary-button" disabled={!connected || busy}>{busy ? "Đang vào..." : "Tham gia phòng"} <span aria-hidden="true">→</span></button>
+            </form>
+          </div>
+          {error ? <p className="error-banner" role="alert">{error}</p> : null}
+          <footer className="lobby-footer"><span>Đang xây dựng nền tảng chơi cùng bạn bè</span><span>Không có tiền thật · Không đặt cược</span></footer>
+        </section>
+      )}
+      {error && room ? <p className="error-banner room-error" role="alert">{error}</p> : null}
+    </main>
+  );
+}
