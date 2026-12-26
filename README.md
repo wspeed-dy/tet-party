@@ -1,2 +1,25 @@
-# tet-party
-Tết Party – nền tảng game party 2D multiplayer chủ đề Tết
+# Tết Party
+
+Nền tảng game party 2D tiếng Việt, ưu tiên chơi cùng bạn bè trên điện thoại và máy tính. Đồng trong game chỉ là điểm ảo: không nạp, rút, chuyển nhượng hay quy đổi thành tiền thật; không đặt cược.
+
+## Trạng thái hiện tại
+
+Repository vừa được khởi tạo. Chưa có ứng dụng, máy chủ hay trò chơi nào được triển khai. Xem [`PROJECT_STATUS.md`](PROJECT_STATUS.md) để biết phạm vi còn lại.
+
+## Kiến trúc đề xuất
+
+- **Game client:** React + TypeScript + Vite; bố cục riêng cho từng trò, hỗ trợ mobile và reduced motion.
+- **Game server:** Node.js + Fastify + Socket.IO. Máy chủ là nguồn sự thật duy nhất cho lượt chơi, kết quả, đồng ảo và quyền xem dữ liệu bí mật.
+- **Dữ liệu lâu dài:** PostgreSQL (Supabase có thể vận hành phần PostgreSQL, backup và quản trị).
+- **Realtime đa máy chủ:** Redis cho Socket.IO adapter, presence, timer có thể phục hồi và điều phối phòng.
+- **Vị trí triển khai:** đặt game server và database cùng vùng gần người chơi, ưu tiên Singapore nếu đo từ Việt Nam cho kết quả tốt. Không thể cam kết “không delay”; cần đo RTT, tải đồng thời và reconnect trước khi công bố khả năng chịu tải.
+
+Supabase Realtime phù hợp với cập nhật dữ liệu ứng dụng đơn giản, nhưng không nên dùng làm máy chủ quyết định luật game. Tác vụ game thời gian thực nên đi qua game server riêng; không đưa service-role key hoặc bí mật phòng lên client.
+
+## Phát triển
+
+Chưa có lệnh chạy ứng dụng cho tới khi scaffold và mã nguồn được thêm vào repository.
+
+## Lộ trình
+
+Xem [`PLAN.md`](PLAN.md). Chỉ đánh dấu tính năng hoàn tất sau khi có implementation và kiểm thử tương ứng.
