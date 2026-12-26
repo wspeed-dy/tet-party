@@ -1,6 +1,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
 
 export const MAX_CHAT_LENGTH = 280;
+export const MAX_ROOM_MESSAGES = 200;
 export const MAX_ROOM_PLAYERS = 16;
 export const ROOM_CODE_LENGTH = 6;
 
@@ -112,6 +113,7 @@ export class RoomEngine {
       sentAt: now,
     };
     room.messages.push(message);
+    if (room.messages.length > MAX_ROOM_MESSAGES) room.messages.shift();
     return message;
   }
 

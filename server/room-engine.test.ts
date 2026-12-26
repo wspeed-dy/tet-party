@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { RoomEngine, RoomError, publicRoom } from "./room-engine.ts";
+import { MAX_ROOM_MESSAGES, RoomEngine, RoomError, publicRoom } from "./room-engine.ts";
 
 function deterministicEngine() {
   let id = 0;
@@ -63,4 +63,26 @@ test("public room snapshots exclude chat history", () => {
   const { room, player } = engine.createRoom("Mai");
   engine.addMessage(room.code, player.id, "room history");
   assert.equal("messages" in publicRoom(room), false);
+});
+
+test("keeps room chat memory bounded to the newest messages", () => {
+  let now = 1000;
+  const engine = new RoomEngine({
+    now: () => now,
+    createId: (() => {
+      let id = 0;
+      return () => `id-${++id}`;
+    })(),
+    createCode: () => "ABC123",
+  });
+  const { room, player } = engine.createRoom("Mai");
+
+  for (let count = 0; count <= MAX_ROOM_MESSAGES; count += 1) {
+    engine.addMessage(room.code, player.id, `message-${count}`);
+    now += 5001;
+  }
+
+  assert.equal(room.messages.length, MAX_ROOM_MESSAGES);
+  assert.equal(room.messages[0].text, "message-1");
+  assert.equal(room.messages.at(-1)?.text, `message-${MAX_ROOM_MESSAGES}`);
 });

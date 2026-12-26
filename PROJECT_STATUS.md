@@ -7,7 +7,7 @@
 - Repository riêng tư `tet-party` đã được tạo.
 - Vite + React + TypeScript client, bố cục mobile-first và tùy chọn reduced motion.
 - Fastify + Socket.IO server với kiểm tra health.
-- Phòng chờ realtime: tạo/vào phòng bằng mã 6 ký tự, tối đa 16 người, chat 280 ký tự, giới hạn tốc độ chat, chuyển host khi host rời, xóa phòng rỗng.
+- Phòng chờ realtime: tạo/vào phòng bằng mã 6 ký tự, tối đa 16 người, chat 280 ký tự, giới hạn tốc độ chat, lưu 200 tin mới nhất trong RAM, chuyển host khi host rời, xóa phòng rỗng.
 - Bốn unit test engine phòng; production client build và TypeScript check chạy được.
 - README, kiến trúc đề xuất và lộ trình.
 

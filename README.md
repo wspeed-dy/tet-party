@@ -13,7 +13,7 @@ npm run dev
 
 Mở URL Vite hiển thị trong terminal. Hai thiết bị cùng mạng có thể vào bằng địa chỉ LAN của máy chạy dev. Server mặc định chạy ở cổng `3001`; Vite chuyển tiếp HTTP và Socket.IO tới server.
 
-`npm run build`, `npm run typecheck` và `npm test` là các lệnh kiểm tra. Bản hiện tại có lobby tạo/tham gia phòng, danh sách người trong phòng và chat realtime. Phòng đang lưu trong RAM, bị xóa khi server khởi động lại hoặc người chơi ngắt kết nối; đây chưa phải dịch vụ production.
+`npm run build`, `npm run typecheck` và `npm test` là các lệnh kiểm tra. Bản hiện tại có lobby tạo/tham gia phòng, danh sách người trong phòng và chat realtime. Phòng cùng 200 tin nhắn gần nhất lưu tạm trong RAM; tin nhắn cũ hơn bị loại bỏ, và phòng bị xóa khi server khởi động lại hoặc người chơi ngắt kết nối. Đây chưa phải dịch vụ production.
 
 ## Kiến trúc đề xuất
 
