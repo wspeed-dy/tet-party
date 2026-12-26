@@ -13,9 +13,9 @@ npm run dev
 
 Mở URL Vite hiển thị trong terminal. Hai thiết bị cùng mạng có thể vào bằng địa chỉ LAN của máy chạy dev. Server mặc định chạy ở cổng `3001`; Vite chuyển tiếp HTTP và Socket.IO tới server.
 
-`npm run build`, `npm run typecheck` và `npm test` là các lệnh kiểm tra. Bản hiện tại có lobby tạo/tham gia phòng, chat realtime và Cờ Tỷ Phú Sài Gòn online 2–6 người: tung xúc xắc, mua đất, trả phí, sự kiện, nâng cấp nhà đồng đều, tạm giữ và xử lý phá sản. Máy chủ quyết định lượt, xúc xắc và kết quả.
+`npm run build`, `npm run typecheck` và `npm test` là các lệnh kiểm tra. Bản hiện tại có lobby tạo/tham gia phòng, chat realtime, Cờ Tỷ Phú Sài Gòn online 2–6 người và Ma Sói Standard 5–16 người. Ma Sói có các vai Dân, Sói, Tiên tri, Bảo vệ và Phù thủy; máy chủ điều khiển đêm, thảo luận, bỏ phiếu, đồng hồ và lọc vai/chat riêng tư theo người nhận.
 
-Phòng cùng 200 tin nhắn gần nhất lưu tạm trong RAM; tin cũ hơn bị loại bỏ, và phòng bị xóa khi server khởi động lại hoặc người chơi ngắt kết nối. Chưa có tài khoản, lưu ván bền vững, tự kết nối lại, giao dịch đất hoặc các trò còn lại; chưa phải dịch vụ production.
+Phòng, ván và 200 tin nhắn gần nhất lưu tạm trong RAM; dữ liệu mất khi server khởi động lại hoặc người chơi ngắt kết nối. Chưa có tài khoản, lưu ván bền vững, tự kết nối lại, giao dịch đất, bot hoặc Tiến lên, Xì dách, Bầu cua, Lô tô; chưa phải dịch vụ production.
 
 ## Kiến trúc đề xuất
 

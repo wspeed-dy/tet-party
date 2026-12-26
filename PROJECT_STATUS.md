@@ -9,7 +9,8 @@
 - Fastify + Socket.IO server với kiểm tra health.
 - Phòng chờ realtime: tạo/vào phòng bằng mã 6 ký tự, tối đa 16 người, chat 280 ký tự, giới hạn tốc độ chat, lưu 200 tin mới nhất trong RAM, chuyển host khi host rời, xóa phòng rỗng.
 - Cờ Tỷ Phú Sài Gòn online 2–6 người: bàn 24 ô, xúc xắc do server tạo, mua đất, thu phí, sự kiện, xây nhà theo bộ và luật xây đồng đều, tạm giữ, phá sản, thắng khi còn người chơi cuối. Giao diện bàn riêng, responsive PC/mobile, chat trong ván.
-- 15 unit tests cho engine/phòng; đã thử tạo phòng hai client, bắt đầu ván, xác thực lượt và đồng bộ lượt kế tiếp qua Socket.IO.
+- Ma Sói Standard online 5–16 người: phân vai theo số người, ngày/đêm và bỏ phiếu theo timer server, hành động Sói/Tiên tri/Bảo vệ/Phù thủy, chat phe Sói chỉ gửi cho Sói còn sống, lọc role và kết quả soi theo client. Có giao diện làng riêng responsive.
+- 22 unit tests cho engine/phòng; đã thử game Cờ Tỷ Phú giữa hai client và Ma Sói với năm kết nối: phân vai, lọc bí mật, chat Sói riêng và xác thực hành động.
 - Production client build và TypeScript check chạy được.
 - README, kiến trúc đề xuất và lộ trình.
 
@@ -18,10 +19,10 @@
 - Đồ họa game chất lượng phát hành, asset minh họa, animation game và SFX.
 - Tài khoản, PostgreSQL schema/migrations, wallet ledger và session.
 - Lưu phòng/chat bền vững, mật khẩu phòng, reconnect 120 giây, Redis và nhiều instance.
-- Bot Cờ Tỷ Phú, trao đổi/đấu giá tài sản và các game khác: Tiến lên, Xì dách, Bầu cua, Lô tô, Ma Sói.
+- Thợ săn và test cân bằng Ma Sói; bot, trao đổi/đấu giá tài sản Cờ Tỷ Phú; Tiến lên, Xì dách, Bầu cua, Lô tô.
 - Admin, lì xì, CI, triển khai, stress test và số liệu latency.
 
-Cờ Tỷ Phú hiện là gameplay đầu tiên có thể chơi online, nhưng chưa phải bản phát hành hoàn chỉnh. Phòng, game và chat chỉ nằm trong RAM; reconnect sau khi mất kết nối chưa được hỗ trợ. Không triển khai bản này như dịch vụ công khai production.
+Cờ Tỷ Phú và Ma Sói hiện có gameplay online nhưng chưa phải bản phát hành hoàn chỉnh. Phòng, game và chat chỉ nằm trong RAM; reconnect sau khi mất kết nối chưa được hỗ trợ. Không triển khai bản này như dịch vụ công khai production.
 
 ## Lựa chọn dữ liệu/realtime
 

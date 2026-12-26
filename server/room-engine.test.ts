@@ -119,3 +119,20 @@ test("forfeiting during a match updates the server game and winner", () => {
   assert.equal(remaining?.game?.winnerId, host.id);
   assert.equal(remaining?.players.length, 1);
 });
+
+test("starts a wolf game in a 5-player room and keeps wolf state private in room snapshots", () => {
+  let id = 0;
+  const engine = new RoomEngine({
+    createId: () => `p${++id}`,
+    createCode: () => "ABC123",
+    now: () => 1000,
+  });
+  const { room, player: host } = engine.createRoom("Người 1");
+  for (let index = 2; index <= 5; index += 1) engine.joinRoom(room.code, `Người ${index}`);
+  assert.throws(() => engine.startWolfGame(room.code, "p2"), (error) =>
+    error instanceof RoomError && error.code === "not_host");
+  assert.equal(engine.startWolfGame(room.code, host.id).wolfGame?.players.length, 5);
+  assert.equal("wolfGame" in publicRoom(room), false);
+  assert.throws(() => engine.joinRoom(room.code, "Người mới"), (error) =>
+    error instanceof RoomError && error.code === "room_in_progress");
+});

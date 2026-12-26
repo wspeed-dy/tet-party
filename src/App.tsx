@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { io, type Socket } from "socket.io-client";
 import TycoonGame from "./TycoonGame";
 import type { TycoonAction, TycoonState } from "../server/tycoon-engine";
+import WolfGameView from "./WolfGameView";
+import type { WolfView } from "./wolf-types";
 
 type Player = { id: string; name: string; joinedAt: number };
 type Message = { id: string; playerId: string; playerName: string; text: string; sentAt: number };
@@ -11,6 +13,7 @@ type Room = {
   status: "waiting" | "playing" | "finished";
   players: Player[];
   game: TycoonState | null;
+  wolfGame: WolfView | null;
 };
 type RoomError = { code: string };
 
@@ -36,6 +39,14 @@ const errorText: Record<string, string> = {
   set_incomplete: "Cần sở hữu đủ khu phố trước khi nâng cấp.",
   build_order: "Hãy xây đồng đều giữa các ô trong cùng khu phố.",
   max_houses: "Ô đất đã đạt giới hạn nâng cấp.",
+  wrong_game: "Phòng này không có ván Ma Sói.",
+  invalid_target: "Mục tiêu không hợp lệ.",
+  wrong_role: "Vai trò của bạn không thể thực hiện hành động này.",
+  wrong_phase: "Hành động không hợp lệ trong giai đoạn này.",
+  player_dead: "Người đã bị loại không thể hành động.",
+  ability_used: "Bạn đã sử dụng kỹ năng này.",
+  invalid_players: "Số người chơi không hợp lệ cho trò này.",
+  invalid_random_source: "Không thể tạo kết quả ngẫu nhiên.",
   internal_error: "Có lỗi máy chủ. Hãy thử lại.",
 };
 
@@ -125,6 +136,26 @@ export default function App() {
     socket.emit("chat:send", { text });
   }
 
+  function startWolfGame() {
+    setError("");
+    socket.timeout(5000).emit("wolf:start", (timeoutError: Error | null, result?: { ok: boolean; code?: string }) => {
+      if (timeoutError) setError("Máy chủ chưa phản hồi. Hãy thử lại.");
+      else if (!result?.ok) setError(errorText[result?.code ?? ""] ?? "Không thể bắt đầu Ma Sói.");
+    });
+  }
+
+  function sendWolfAction(action: { type: string; targetId: string | null }) {
+    setError("");
+    socket.timeout(5000).emit("wolf:action", { action }, (timeoutError: Error | null, result?: { ok: boolean; code?: string }) => {
+      if (timeoutError) setError("Máy chủ chưa phản hồi. Hãy thử lại.");
+      else if (!result?.ok) setError(errorText[result?.code ?? ""] ?? "Hành động không thành công.");
+    });
+  }
+
+  function sendWolfMessage(text: string) {
+    socket.emit("wolf:chat", { text });
+  }
+
   function leaveRoom() {
     socket.emit("room:leave");
     setRoom(null);
@@ -157,6 +188,16 @@ export default function App() {
           onMessage={sendRoomMessage}
           onLeave={leaveRoom}
         />
+      ) : room?.wolfGame ? (
+        <WolfGameView
+          code={room.code}
+          game={room.wolfGame}
+          selfId={selfId}
+          error={error}
+          onAction={sendWolfAction}
+          onMessage={sendWolfMessage}
+          onLeave={leaveRoom}
+        />
       ) : room ? (
         <section className="room-view" aria-labelledby="room-heading">
           <div className="room-head">
@@ -179,13 +220,19 @@ export default function App() {
               </ul>
               <div className="waiting-note">
                 <span className="waiting-ring" aria-hidden="true" />
-                <p>Cờ Tỷ Phú Sài Gòn · 2–6 người.<br /><b>Chủ phòng bắt đầu khi mọi người sẵn sàng.</b></p>
+                <p>Chọn Cờ Tỷ Phú (2–6) hoặc Ma Sói Standard (5–16).<br /><b>Ván bắt đầu khi chủ phòng chọn trò.</b></p>
               </div>
               {room.hostId === selfId ? (
-                <button className="start-game-button" disabled={room.players.length < 2 || room.players.length > 6 || !connected} onClick={startGame}>
-                  {room.players.length < 2 ? "Đang chờ thêm bạn" : room.players.length > 6 ? "Phòng vượt quá 6 người" : "Bắt đầu Cờ Tỷ Phú"}
-                  <span aria-hidden="true">→</span>
-                </button>
+                <div className="start-game-options">
+                  <button className="start-game-button" disabled={room.players.length < 2 || room.players.length > 6 || !connected} onClick={startGame}>
+                    Cờ Tỷ Phú · {room.players.length < 2 ? "chờ thêm người" : room.players.length > 6 ? "tối đa 6 người" : "Bắt đầu"}
+                    <span aria-hidden="true">→</span>
+                  </button>
+                  <button className="start-game-button wolf-start" disabled={room.players.length < 5 || room.players.length > 16 || !connected} onClick={startWolfGame}>
+                    Ma Sói Standard · {room.players.length < 5 ? "cần ít nhất 5 người" : "Bắt đầu"}
+                    <span aria-hidden="true">→</span>
+                  </button>
+                </div>
               ) : <p className="host-wait">Chờ chủ phòng bắt đầu ván.</p>}
             </section>
             <section className="chat-panel panel" aria-label="Chat trong phòng">
@@ -212,7 +259,7 @@ export default function App() {
             <div className="hero-copy">
               <p className="eyebrow">SẢNH BẠN BÈ</p>
               <h1 id="welcome-heading">Tết vui,<br /><em>chơi cùng nhau.</em></h1>
-              <p className="hero-lead">Tạo phòng riêng, gửi mã cho bạn bè rồi cùng trò chuyện. Trò chơi sẽ mở khi gameplay hoàn thiện và được kiểm thử.</p>
+              <p className="hero-lead">Tạo phòng riêng, gửi mã cho bạn bè. Chọn Cờ Tỷ Phú hoặc Ma Sói Standard để bắt đầu ván online.</p>
               <div className="coin-note"><span className="coin" aria-hidden="true">Đ</span><span>Đồng chỉ là điểm ảo.<br /><b>Không cược, không nạp, không rút.</b></span></div>
             </div>
             <div className="hero-art" aria-hidden="true">

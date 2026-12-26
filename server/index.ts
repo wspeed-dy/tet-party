@@ -3,6 +3,7 @@ import cors from "@fastify/cors";
 import { Server as SocketServer, type Socket } from "socket.io";
 import { RoomEngine, RoomError, publicRoom } from "./room-engine.ts";
 import type { TycoonAction } from "./tycoon-engine.ts";
+import { wolfViewFor, type WolfAction } from "./wolf-engine.ts";
 
 const port = Number(process.env.PORT ?? 3001);
 const host = process.env.HOST ?? "0.0.0.0";
@@ -11,6 +12,7 @@ const allowedOrigins = process.env.CLIENT_ORIGIN
   : process.env.NODE_ENV === "production" ? [] : true;
 const app = Fastify({ logger: true, bodyLimit: 16 * 1024 });
 const engine = new RoomEngine();
+const wolfTimers = new Map<string, NodeJS.Timeout>();
 const io = new SocketServer(app.server, {
   cors: { origin: allowedOrigins, methods: ["GET", "POST"] },
   maxHttpBufferSize: 16 * 1024,
@@ -56,15 +58,45 @@ function parseGameAction(value: unknown): TycoonAction {
   }
 }
 
-function broadcastRoom(code: string, selfId: string | null = null) {
+async function broadcastRoom(code: string) {
   const room = engine.getRoom(code);
   if (!room) return;
-  io.to(code).emit("room:state", {
+  const sockets = await io.in(code).fetchSockets();
+  for (const socket of sockets) {
+    const playerId = (socket.data as RoomSocketData).playerId ?? null;
+    socket.emit("room:state", roomPayload(room, playerId));
+  }
+}
+
+function roomPayload(room: NonNullable<ReturnType<RoomEngine["getRoom"]>>, playerId: string | null) {
+  return {
     room: publicRoom(room),
     messages: room.messages,
     game: room.game,
-    selfId,
-  });
+    wolfGame: room.wolfGame && playerId ? wolfViewFor(room.wolfGame, playerId) : null,
+    selfId: playerId,
+  };
+}
+
+function scheduleWolfAdvance(code: string) {
+  const previous = wolfTimers.get(code);
+  if (previous) clearTimeout(previous);
+  const room = engine.getRoom(code);
+  if (!room?.wolfGame || room.wolfGame.phase === "finished") {
+    wolfTimers.delete(code);
+    return;
+  }
+  const timer = setTimeout(() => {
+    wolfTimers.delete(code);
+    const advanced = engine.advanceWolfGame(code, Date.now());
+    if (advanced) {
+      if (advanced.wolfGame?.phase === "finished") advanced.status = "finished";
+      void broadcastRoom(code);
+      scheduleWolfAdvance(code);
+    }
+  }, Math.max(0, room.wolfGame.deadline - Date.now()));
+  timer.unref();
+  wolfTimers.set(code, timer);
 }
 
 function leaveRoom(socket: RoomSocket) {
@@ -74,7 +106,14 @@ function leaveRoom(socket: RoomSocket) {
   void socket.leave(roomCode);
   delete socket.data.roomCode;
   delete socket.data.playerId;
-  if (room) broadcastRoom(roomCode);
+  if (room) {
+    void broadcastRoom(roomCode);
+    scheduleWolfAdvance(roomCode);
+  } else {
+    const timer = wolfTimers.get(roomCode);
+    if (timer) clearTimeout(timer);
+    wolfTimers.delete(roomCode);
+  }
 }
 
 io.on("connection", (rawSocket) => {
@@ -88,12 +127,7 @@ io.on("connection", (rawSocket) => {
       socket.data.roomCode = room.code;
       socket.data.playerId = player.id;
       void socket.join(room.code);
-      socket.emit("room:state", {
-        room: publicRoom(room),
-        messages: room.messages,
-        game: room.game,
-        selfId: player.id,
-      });
+      socket.emit("room:state", roomPayload(room, player.id));
       ack?.({ ok: true, code: room.code });
     } catch (error) {
       sendError(socket, error);
@@ -111,13 +145,8 @@ io.on("connection", (rawSocket) => {
       socket.data.roomCode = room.code;
       socket.data.playerId = player.id;
       void socket.join(room.code);
-      broadcastRoom(room.code);
-      socket.emit("room:state", {
-        room: publicRoom(room),
-        messages: room.messages,
-        game: room.game,
-        selfId: player.id,
-      });
+      void broadcastRoom(room.code);
+      socket.emit("room:state", roomPayload(room, player.id));
       ack?.({ ok: true, code: room.code });
     } catch (error) {
       sendError(socket, error);
@@ -132,7 +161,7 @@ io.on("connection", (rawSocket) => {
         throw new RoomError("invalid_message");
       }
       const message = engine.addMessage(roomCode, playerId, input.text);
-      io.to(roomCode).emit("chat:message", message);
+      if (!engine.getRoom(roomCode)?.wolfGame) io.to(roomCode).emit("chat:message", message);
     } catch (error) {
       sendError(socket, error);
     }
@@ -143,7 +172,7 @@ io.on("connection", (rawSocket) => {
       const { roomCode, playerId } = socket.data;
       if (!roomCode || !playerId) throw new RoomError("room_not_found");
       engine.startTycoonGame(roomCode, playerId);
-      broadcastRoom(roomCode);
+      void broadcastRoom(roomCode);
       ack?.({ ok: true });
     } catch (error) {
       sendError(socket, error);
@@ -167,8 +196,63 @@ io.on("connection", (rawSocket) => {
     },
   );
 
+  socket.on("wolf:start", (ack?: (result: { ok: boolean; code?: string }) => void) => {
+    try {
+      const { roomCode, playerId } = socket.data;
+      if (!roomCode || !playerId) throw new RoomError("room_not_found");
+      engine.startWolfGame(roomCode, playerId);
+      void broadcastRoom(roomCode);
+      scheduleWolfAdvance(roomCode);
+      ack?.({ ok: true });
+    } catch (error) {
+      sendError(socket, error);
+      ack?.({ ok: false, code: failureCode(error) });
+    }
+  });
+
+  socket.on(
+    "wolf:action",
+    (input: { action?: unknown }, ack?: (result: { ok: boolean; code?: string }) => void) => {
+      try {
+        const { roomCode, playerId } = socket.data;
+        if (!roomCode || !playerId) throw new RoomError("room_not_found");
+        const action = parseWolfAction(input?.action);
+        engine.applyWolfAction(roomCode, playerId, action);
+        void broadcastRoom(roomCode);
+        ack?.({ ok: true });
+      } catch (error) {
+        sendError(socket, error);
+        ack?.({ ok: false, code: failureCode(error) });
+      }
+    },
+  );
+
+  socket.on("wolf:chat", (input: { text?: unknown }) => {
+    try {
+      const { roomCode, playerId } = socket.data;
+      if (!roomCode || !playerId || typeof input?.text !== "string") {
+        throw new RoomError("invalid_message");
+      }
+      engine.addWolfMessage(roomCode, playerId, input.text);
+      void broadcastRoom(roomCode);
+    } catch (error) {
+      sendError(socket, error);
+    }
+  });
+
   socket.on("room:leave", () => leaveRoom(socket));
   socket.on("disconnect", () => leaveRoom(socket));
 });
+
+function parseWolfAction(value: unknown): WolfAction {
+  if (!value || typeof value !== "object" || !("type" in value) || !("targetId" in value)) {
+    throw new RoomError("invalid_action");
+  }
+  const action = value as { type?: unknown; targetId?: unknown };
+  const types = ["wolf_kill", "seer_check", "guard_protect", "witch_heal", "witch_poison", "vote"] as const;
+  if (!types.includes(action.type as typeof types[number])) throw new RoomError("invalid_action");
+  if (action.targetId !== null && typeof action.targetId !== "string") throw new RoomError("invalid_target");
+  return { type: action.type as WolfAction["type"], targetId: action.targetId as string | null };
+}
 
 await app.listen({ port, host });

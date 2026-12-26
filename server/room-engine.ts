@@ -10,6 +10,18 @@ import {
   type TycoonErrorCode,
   type TycoonState,
 } from "./tycoon-engine.ts";
+import {
+  WOLF_MIN_PLAYERS,
+  WolfError,
+  addWolfMessage,
+  applyWolfAction,
+  advanceWolfPhase,
+  createWolfGame,
+  forfeitWolfPlayer,
+  type WolfAction,
+  type WolfErrorCode,
+  type WolfGame,
+} from "./wolf-engine.ts";
 
 export const MAX_CHAT_LENGTH = 280;
 export const MAX_ROOM_MESSAGES = 200;
@@ -39,6 +51,7 @@ export type Room = {
   players: RoomPlayer[];
   messages: ChatMessage[];
   game: TycoonState | null;
+  wolfGame: WolfGame | null;
 };
 
 export type RoomErrorCode =
@@ -53,6 +66,8 @@ export type RoomErrorCode =
   | "room_in_progress"
   | "not_host"
   | "not_enough_players"
+  | "wrong_game"
+  | WolfErrorCode
   | TycoonErrorCode;
 
 export class RoomError extends Error {
@@ -75,6 +90,7 @@ export class RoomEngine {
   readonly #createCode: () => string;
   readonly #maxPlayers: number;
   readonly #messageTimes = new Map<string, number[]>();
+  readonly #wolfMessageTimes = new Map<string, number[]>();
 
   constructor(options: RoomEngineOptions = {}) {
     this.#now = options.now ?? Date.now;
@@ -93,6 +109,7 @@ export class RoomEngine {
       players: [player],
       messages: [],
       game: null,
+      wolfGame: null,
     };
     this.#rooms.set(room.code, room);
     return { room, player };
@@ -136,6 +153,54 @@ export class RoomEngine {
     return room;
   }
 
+  startWolfGame(code: string, actorId: string): Room {
+    const room = this.#getRoom(code);
+    if (room.hostId !== actorId) throw new RoomError("not_host");
+    if (room.status !== "waiting") throw new RoomError("room_in_progress");
+    if (room.players.length < WOLF_MIN_PLAYERS) throw new RoomError("not_enough_players");
+    room.wolfGame = createWolfGame(room.players);
+    room.game = null;
+    room.status = "playing";
+    return room;
+  }
+
+  applyWolfAction(code: string, actorId: string, action: WolfAction, now = this.#now()): Room {
+    const room = this.#getRoom(code);
+    if (room.status !== "playing" || !room.wolfGame) throw new RoomError("wrong_game");
+    try {
+      room.wolfGame = applyWolfAction(room.wolfGame, actorId, action, now);
+    } catch (error) {
+      if (error instanceof WolfError) throw new RoomError(error.code);
+      throw error;
+    }
+    return room;
+  }
+
+  addWolfMessage(code: string, actorId: string, text: string, now = this.#now()): Room {
+    const room = this.#getRoom(code);
+    if (!room.wolfGame) throw new RoomError("wrong_game");
+    const messageKey = `${room.code}:${actorId}`;
+    const recent = (this.#wolfMessageTimes.get(messageKey) ?? []).filter((sentAt) => now - sentAt < 5000);
+    if (recent.length >= 8) throw new RoomError("rate_limited");
+    try {
+      room.wolfGame = addWolfMessage(room.wolfGame, actorId, text, now, () => this.#createId());
+      recent.push(now);
+      this.#wolfMessageTimes.set(messageKey, recent);
+    } catch (error) {
+      if (error instanceof WolfError) throw new RoomError(error.code);
+      throw error;
+    }
+    return room;
+  }
+
+  advanceWolfGame(code: string, now = this.#now()): Room | undefined {
+    const room = this.#rooms.get(this.#normalizeCode(code));
+    if (!room?.wolfGame) return room;
+    room.wolfGame = advanceWolfPhase(room.wolfGame, now);
+    if (room.wolfGame.phase === "finished") room.status = "finished";
+    return room;
+  }
+
   addMessage(code: string, playerId: string, rawText: string): ChatMessage {
     const room = this.#getRoom(code);
     const player = room.players.find((entry) => entry.id === playerId);
@@ -168,8 +233,13 @@ export class RoomEngine {
       room.game = forfeitTycoonPlayer(room.game, playerId);
       if (room.game.phase === "finished") room.status = "finished";
     }
+    if (room.status === "playing" && room.wolfGame) {
+      room.wolfGame = forfeitWolfPlayer(room.wolfGame, playerId);
+      if (room.wolfGame.phase === "finished") room.status = "finished";
+    }
     room.players = room.players.filter(({ id }) => id !== playerId);
     this.#messageTimes.delete(`${room.code}:${playerId}`);
+    this.#wolfMessageTimes.delete(`${room.code}:${playerId}`);
     if (room.players.length === 0) {
       this.#rooms.delete(room.code);
       return undefined;
@@ -224,8 +294,8 @@ function createRoomCode() {
   return code;
 }
 
-export function publicRoom(room: Room): Omit<Room, "messages"> {
-  const { messages: _messages, ...visibleRoom } = room;
+export function publicRoom(room: Room): Omit<Room, "messages" | "wolfGame"> {
+  const { messages: _messages, wolfGame: _wolfGame, ...visibleRoom } = room;
   return {
     ...visibleRoom,
     players: room.players.map((player) => ({ ...player })),
