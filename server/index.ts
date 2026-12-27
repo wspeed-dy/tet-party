@@ -4,6 +4,7 @@ import { Server as SocketServer, type Socket } from "socket.io";
 import { RoomEngine, RoomError, publicRoom } from "./room-engine.ts";
 import type { TycoonAction } from "./tycoon-engine.ts";
 import { wolfViewFor, type WolfAction } from "./wolf-engine.ts";
+import { bauCuaViewFor, type BauCuaSymbol } from "./bau-cua-engine.ts";
 
 const port = Number(process.env.PORT ?? 3001);
 const host = process.env.HOST ?? "0.0.0.0";
@@ -13,6 +14,7 @@ const allowedOrigins = process.env.CLIENT_ORIGIN
 const app = Fastify({ logger: true, bodyLimit: 16 * 1024 });
 const engine = new RoomEngine();
 const wolfTimers = new Map<string, NodeJS.Timeout>();
+const bauCuaTimers = new Map<string, NodeJS.Timeout>();
 const io = new SocketServer(app.server, {
   cors: { origin: allowedOrigins, methods: ["GET", "POST"] },
   maxHttpBufferSize: 16 * 1024,
@@ -74,6 +76,7 @@ function roomPayload(room: NonNullable<ReturnType<RoomEngine["getRoom"]>>, playe
     messages: room.messages,
     game: room.game,
     wolfGame: room.wolfGame && playerId ? wolfViewFor(room.wolfGame, playerId) : null,
+    bauCuaGame: room.bauCuaGame && playerId ? bauCuaViewFor(room.bauCuaGame, playerId) : null,
     selfId: playerId,
   };
 }
@@ -99,6 +102,26 @@ function scheduleWolfAdvance(code: string) {
   wolfTimers.set(code, timer);
 }
 
+function scheduleBauCuaAdvance(code: string) {
+  const previous = bauCuaTimers.get(code);
+  if (previous) clearTimeout(previous);
+  const room = engine.getRoom(code);
+  if (!room?.bauCuaGame || room.bauCuaGame.phase === "finished") {
+    bauCuaTimers.delete(code);
+    return;
+  }
+  const timer = setTimeout(() => {
+    bauCuaTimers.delete(code);
+    const advanced = engine.advanceBauCuaGame(code, Date.now());
+    if (advanced) {
+      void broadcastRoom(code);
+      scheduleBauCuaAdvance(code);
+    }
+  }, Math.max(0, room.bauCuaGame.deadline - Date.now()));
+  timer.unref();
+  bauCuaTimers.set(code, timer);
+}
+
 function leaveRoom(socket: RoomSocket) {
   const { roomCode, playerId } = socket.data;
   if (!roomCode || !playerId) return;
@@ -113,6 +136,9 @@ function leaveRoom(socket: RoomSocket) {
     const timer = wolfTimers.get(roomCode);
     if (timer) clearTimeout(timer);
     wolfTimers.delete(roomCode);
+    const bauCuaTimer = bauCuaTimers.get(roomCode);
+    if (bauCuaTimer) clearTimeout(bauCuaTimer);
+    bauCuaTimers.delete(roomCode);
   }
 }
 
@@ -239,6 +265,39 @@ io.on("connection", (rawSocket) => {
       sendError(socket, error);
     }
   });
+
+  socket.on("bau-cua:start", (ack?: (result: { ok: boolean; code?: string }) => void) => {
+    try {
+      const { roomCode, playerId } = socket.data;
+      if (!roomCode || !playerId) throw new RoomError("room_not_found");
+      engine.startBauCuaGame(roomCode, playerId);
+      void broadcastRoom(roomCode);
+      scheduleBauCuaAdvance(roomCode);
+      ack?.({ ok: true });
+    } catch (error) {
+      sendError(socket, error);
+      ack?.({ ok: false, code: failureCode(error) });
+    }
+  });
+
+  socket.on(
+    "bau-cua:predict",
+    (input: { symbols?: unknown }, ack?: (result: { ok: boolean; code?: string }) => void) => {
+      try {
+        const { roomCode, playerId } = socket.data;
+        if (!roomCode || !playerId || !Array.isArray(input?.symbols)
+          || !input.symbols.every((symbol) => typeof symbol === "string")) {
+          throw new RoomError("invalid_prediction");
+        }
+        engine.predictBauCua(roomCode, playerId, input.symbols as BauCuaSymbol[]);
+        void broadcastRoom(roomCode);
+        ack?.({ ok: true });
+      } catch (error) {
+        sendError(socket, error);
+        ack?.({ ok: false, code: failureCode(error) });
+      }
+    },
+  );
 
   socket.on("room:leave", () => leaveRoom(socket));
   socket.on("disconnect", () => leaveRoom(socket));

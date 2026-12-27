@@ -136,3 +136,14 @@ test("starts a wolf game in a 5-player room and keeps wolf state private in room
   assert.throws(() => engine.joinRoom(room.code, "Người mới"), (error) =>
     error instanceof RoomError && error.code === "room_in_progress");
 });
+
+test("starts Bầu Cua for the host and validates room prediction updates", () => {
+  const engine = deterministicEngine();
+  const { room, player: host } = engine.createRoom("Mai");
+  const { player: guest } = engine.joinRoom(room.code, "Lan");
+  assert.throws(() => engine.startBauCuaGame(room.code, guest.id), (error) =>
+    error instanceof RoomError && error.code === "not_host");
+  assert.equal(engine.startBauCuaGame(room.code, host.id).bauCuaGame?.phase, "choose");
+  engine.predictBauCua(room.code, guest.id, ["cá"]);
+  assert.deepEqual(engine.getRoom(room.code)?.bauCuaGame?.players[1].predictions, ["cá"]);
+});

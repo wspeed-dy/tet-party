@@ -4,6 +4,9 @@ import TycoonGame from "./TycoonGame";
 import type { TycoonAction, TycoonState } from "../server/tycoon-engine";
 import WolfGameView from "./WolfGameView";
 import type { WolfView } from "./wolf-types";
+import BauCuaGameView from "./BauCuaGameView";
+import type { BauCuaSymbol } from "../server/bau-cua-engine";
+import type { BauCuaView } from "./bau-cua-types";
 
 type Player = { id: string; name: string; joinedAt: number };
 type Message = { id: string; playerId: string; playerName: string; text: string; sentAt: number };
@@ -14,6 +17,7 @@ type Room = {
   players: Player[];
   game: TycoonState | null;
   wolfGame: WolfView | null;
+  bauCuaGame: BauCuaView | null;
 };
 type RoomError = { code: string };
 
@@ -47,6 +51,8 @@ const errorText: Record<string, string> = {
   ability_used: "Bạn đã sử dụng kỹ năng này.",
   invalid_players: "Số người chơi không hợp lệ cho trò này.",
   invalid_random_source: "Không thể tạo kết quả ngẫu nhiên.",
+  invalid_prediction: "Hãy chọn từ 1 đến 6 linh vật hợp lệ.",
+  player_inactive: "Bạn đã rời khỏi ván này.",
   internal_error: "Có lỗi máy chủ. Hãy thử lại.",
 };
 
@@ -156,6 +162,22 @@ export default function App() {
     socket.emit("wolf:chat", { text });
   }
 
+  function startBauCuaGame() {
+    setError("");
+    socket.timeout(5000).emit("bau-cua:start", (timeoutError: Error | null, result?: { ok: boolean; code?: string }) => {
+      if (timeoutError) setError("Máy chủ chưa phản hồi. Hãy thử lại.");
+      else if (!result?.ok) setError(errorText[result?.code ?? ""] ?? "Không thể bắt đầu Bầu Cua.");
+    });
+  }
+
+  function submitBauCuaPrediction(symbols: BauCuaSymbol[]) {
+    setError("");
+    socket.timeout(5000).emit("bau-cua:predict", { symbols }, (timeoutError: Error | null, result?: { ok: boolean; code?: string }) => {
+      if (timeoutError) setError("Máy chủ chưa phản hồi. Hãy thử lại.");
+      else if (!result?.ok) setError(errorText[result?.code ?? ""] ?? "Không thể cập nhật dự đoán.");
+    });
+  }
+
   function leaveRoom() {
     socket.emit("room:leave");
     setRoom(null);
@@ -198,6 +220,17 @@ export default function App() {
           onMessage={sendWolfMessage}
           onLeave={leaveRoom}
         />
+      ) : room?.bauCuaGame ? (
+        <BauCuaGameView
+          code={room.code}
+          game={room.bauCuaGame}
+          selfId={selfId}
+          messages={messages}
+          error={error}
+          onPredict={submitBauCuaPrediction}
+          onMessage={sendRoomMessage}
+          onLeave={leaveRoom}
+        />
       ) : room ? (
         <section className="room-view" aria-labelledby="room-heading">
           <div className="room-head">
@@ -220,7 +253,7 @@ export default function App() {
               </ul>
               <div className="waiting-note">
                 <span className="waiting-ring" aria-hidden="true" />
-                <p>Chọn Cờ Tỷ Phú (2–6) hoặc Ma Sói Standard (5–16).<br /><b>Ván bắt đầu khi chủ phòng chọn trò.</b></p>
+                <p>Chọn Cờ Tỷ Phú, Ma Sói hoặc Bầu Cua.<br /><b>Mọi người đã sẵn sàng thì bắt đầu ván.</b></p>
               </div>
               {room.hostId === selfId ? (
                 <div className="start-game-options">
@@ -230,6 +263,10 @@ export default function App() {
                   </button>
                   <button className="start-game-button wolf-start" disabled={room.players.length < 5 || room.players.length > 16 || !connected} onClick={startWolfGame}>
                     Ma Sói Standard · {room.players.length < 5 ? "cần ít nhất 5 người" : "Bắt đầu"}
+                    <span aria-hidden="true">→</span>
+                  </button>
+                  <button className="start-game-button bau-start" disabled={room.players.length < 2 || room.players.length > 10 || !connected} onClick={startBauCuaGame}>
+                    Bầu Cua · {room.players.length > 10 ? "tối đa 10 người" : "Bắt đầu"}
                     <span aria-hidden="true">→</span>
                   </button>
                 </div>

@@ -1,4 +1,16 @@
-import { randomBytes, randomUUID } from "node:crypto";
+import { randomBytes, randomInt, randomUUID } from "node:crypto";
+import {
+  BAU_CUA_MAX_PLAYERS,
+  BAU_CUA_MIN_PLAYERS,
+  BauCuaError,
+  advanceBauCua,
+  createBauCuaGame,
+  forfeitBauCuaPlayer,
+  predictBauCua,
+  type BauCuaErrorCode,
+  type BauCuaState,
+  type BauCuaSymbol,
+} from "./bau-cua-engine.ts";
 import {
   TYCOON_MAX_PLAYERS,
   TYCOON_MIN_PLAYERS,
@@ -52,6 +64,7 @@ export type Room = {
   messages: ChatMessage[];
   game: TycoonState | null;
   wolfGame: WolfGame | null;
+  bauCuaGame: BauCuaState | null;
 };
 
 export type RoomErrorCode =
@@ -67,6 +80,7 @@ export type RoomErrorCode =
   | "not_host"
   | "not_enough_players"
   | "wrong_game"
+  | BauCuaErrorCode
   | WolfErrorCode
   | TycoonErrorCode;
 
@@ -110,6 +124,7 @@ export class RoomEngine {
       messages: [],
       game: null,
       wolfGame: null,
+      bauCuaGame: null,
     };
     this.#rooms.set(room.code, room);
     return { room, player };
@@ -201,6 +216,37 @@ export class RoomEngine {
     return room;
   }
 
+  startBauCuaGame(code: string, actorId: string): Room {
+    const room = this.#getRoom(code);
+    if (room.hostId !== actorId) throw new RoomError("not_host");
+    if (room.status !== "waiting") throw new RoomError("room_in_progress");
+    if (room.players.length < BAU_CUA_MIN_PLAYERS) throw new RoomError("not_enough_players");
+    if (room.players.length > BAU_CUA_MAX_PLAYERS) throw new RoomError("room_full");
+    room.bauCuaGame = createBauCuaGame(room.players, { now: this.#now });
+    room.status = "playing";
+    return room;
+  }
+
+  predictBauCua(code: string, actorId: string, symbols: BauCuaSymbol[], now = this.#now()): Room {
+    const room = this.#getRoom(code);
+    if (!room.bauCuaGame) throw new RoomError("wrong_game");
+    try {
+      room.bauCuaGame = predictBauCua(room.bauCuaGame, actorId, symbols, now);
+    } catch (error) {
+      if (error instanceof BauCuaError) throw new RoomError(error.code);
+      throw error;
+    }
+    return room;
+  }
+
+  advanceBauCuaGame(code: string, now = this.#now()): Room | undefined {
+    const room = this.#rooms.get(this.#normalizeCode(code));
+    if (!room?.bauCuaGame) return room;
+    room.bauCuaGame = advanceBauCua(room.bauCuaGame, now, () => randomInt(1_000_000) / 1_000_000);
+    if (room.bauCuaGame.phase === "finished") room.status = "finished";
+    return room;
+  }
+
   addMessage(code: string, playerId: string, rawText: string): ChatMessage {
     const room = this.#getRoom(code);
     const player = room.players.find((entry) => entry.id === playerId);
@@ -236,6 +282,10 @@ export class RoomEngine {
     if (room.status === "playing" && room.wolfGame) {
       room.wolfGame = forfeitWolfPlayer(room.wolfGame, playerId);
       if (room.wolfGame.phase === "finished") room.status = "finished";
+    }
+    if (room.status === "playing" && room.bauCuaGame) {
+      room.bauCuaGame = forfeitBauCuaPlayer(room.bauCuaGame, playerId);
+      if (room.bauCuaGame.phase === "finished") room.status = "finished";
     }
     room.players = room.players.filter(({ id }) => id !== playerId);
     this.#messageTimes.delete(`${room.code}:${playerId}`);
@@ -294,8 +344,8 @@ function createRoomCode() {
   return code;
 }
 
-export function publicRoom(room: Room): Omit<Room, "messages" | "wolfGame"> {
-  const { messages: _messages, wolfGame: _wolfGame, ...visibleRoom } = room;
+export function publicRoom(room: Room): Omit<Room, "messages" | "wolfGame" | "bauCuaGame"> {
+  const { messages: _messages, wolfGame: _wolfGame, bauCuaGame: _bauCuaGame, ...visibleRoom } = room;
   return {
     ...visibleRoom,
     players: room.players.map((player) => ({ ...player })),
