@@ -24,6 +24,7 @@ import {
 } from "./tycoon-engine.ts";
 import {
   WOLF_MIN_PLAYERS,
+  WOLF_MAX_PLAYERS,
   WolfError,
   addWolfMessage,
   applyWolfAction,
@@ -34,10 +35,21 @@ import {
   type WolfErrorCode,
   type WolfGame,
 } from "./wolf-engine.ts";
+import {
+  LOTO_MAX_PLAYERS,
+  LOTO_MIN_PLAYERS,
+  LotoError,
+  advanceLotoGame,
+  claimLotoWin,
+  createLotoGame,
+  forfeitLotoPlayer,
+  type LotoErrorCode,
+  type LotoGame,
+} from "./loto-engine.ts";
 
 export const MAX_CHAT_LENGTH = 280;
 export const MAX_ROOM_MESSAGES = 200;
-export const MAX_ROOM_PLAYERS = 16;
+export const MAX_ROOM_PLAYERS = 20;
 export const ROOM_CODE_LENGTH = 6;
 const ROOM_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
@@ -65,6 +77,7 @@ export type Room = {
   game: TycoonState | null;
   wolfGame: WolfGame | null;
   bauCuaGame: BauCuaState | null;
+  lotoGame: LotoGame | null;
 };
 
 export type RoomErrorCode =
@@ -81,6 +94,7 @@ export type RoomErrorCode =
   | "not_enough_players"
   | "wrong_game"
   | BauCuaErrorCode
+  | LotoErrorCode
   | WolfErrorCode
   | TycoonErrorCode;
 
@@ -125,6 +139,7 @@ export class RoomEngine {
       game: null,
       wolfGame: null,
       bauCuaGame: null,
+      lotoGame: null,
     };
     this.#rooms.set(room.code, room);
     return { room, player };
@@ -173,6 +188,7 @@ export class RoomEngine {
     if (room.hostId !== actorId) throw new RoomError("not_host");
     if (room.status !== "waiting") throw new RoomError("room_in_progress");
     if (room.players.length < WOLF_MIN_PLAYERS) throw new RoomError("not_enough_players");
+    if (room.players.length > WOLF_MAX_PLAYERS) throw new RoomError("room_full");
     room.wolfGame = createWolfGame(room.players);
     room.game = null;
     room.status = "playing";
@@ -247,6 +263,46 @@ export class RoomEngine {
     return room;
   }
 
+  startLotoGame(code: string, actorId: string): Room {
+    const room = this.#getRoom(code);
+    if (room.hostId !== actorId) throw new RoomError("not_host");
+    if (room.status !== "waiting") throw new RoomError("room_in_progress");
+    if (room.players.length < LOTO_MIN_PLAYERS) throw new RoomError("not_enough_players");
+    if (room.players.length > LOTO_MAX_PLAYERS) throw new RoomError("room_full");
+    room.lotoGame = createLotoGame(
+      room.players,
+      this.#now(),
+      () => randomInt(1_000_000) / 1_000_000,
+    );
+    room.status = "playing";
+    return room;
+  }
+
+  claimLotoWin(code: string, actorId: string): Room {
+    const room = this.#getRoom(code);
+    if (!room.lotoGame) throw new RoomError("wrong_game");
+    try {
+      room.lotoGame = claimLotoWin(room.lotoGame, actorId);
+      room.status = "finished";
+    } catch (error) {
+      if (error instanceof LotoError) throw new RoomError(error.code);
+      throw error;
+    }
+    return room;
+  }
+
+  advanceLotoGame(code: string, now = this.#now()): Room | undefined {
+    const room = this.#rooms.get(this.#normalizeCode(code));
+    if (!room?.lotoGame) return room;
+    room.lotoGame = advanceLotoGame(
+      room.lotoGame,
+      now,
+      () => randomInt(1_000_000) / 1_000_000,
+    );
+    if (room.lotoGame.phase === "finished") room.status = "finished";
+    return room;
+  }
+
   addMessage(code: string, playerId: string, rawText: string): ChatMessage {
     const room = this.#getRoom(code);
     const player = room.players.find((entry) => entry.id === playerId);
@@ -286,6 +342,10 @@ export class RoomEngine {
     if (room.status === "playing" && room.bauCuaGame) {
       room.bauCuaGame = forfeitBauCuaPlayer(room.bauCuaGame, playerId);
       if (room.bauCuaGame.phase === "finished") room.status = "finished";
+    }
+    if (room.status === "playing" && room.lotoGame) {
+      room.lotoGame = forfeitLotoPlayer(room.lotoGame, playerId);
+      if (room.lotoGame.phase === "finished") room.status = "finished";
     }
     room.players = room.players.filter(({ id }) => id !== playerId);
     this.#messageTimes.delete(`${room.code}:${playerId}`);
@@ -344,8 +404,8 @@ function createRoomCode() {
   return code;
 }
 
-export function publicRoom(room: Room): Omit<Room, "messages" | "wolfGame" | "bauCuaGame"> {
-  const { messages: _messages, wolfGame: _wolfGame, bauCuaGame: _bauCuaGame, ...visibleRoom } = room;
+export function publicRoom(room: Room): Omit<Room, "messages" | "wolfGame" | "bauCuaGame" | "lotoGame"> {
+  const { messages: _messages, wolfGame: _wolfGame, bauCuaGame: _bauCuaGame, lotoGame: _lotoGame, ...visibleRoom } = room;
   return {
     ...visibleRoom,
     players: room.players.map((player) => ({ ...player })),

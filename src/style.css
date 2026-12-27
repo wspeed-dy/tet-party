@@ -112,6 +112,7 @@ button:focus-visible, a:focus-visible, input:focus-visible { outline: 3px solid 
 .start-game-button { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 48px; padding: 0 15px; border: 0; border-radius: 11px; color: #362114; background: linear-gradient(120deg, #f3d37e, #d69a43); box-shadow: 0 4px 0 #97602b; font-weight: 800; }
 .start-game-button.wolf-start { color: #f7ead4; background: linear-gradient(120deg, #4c6076, #263d4c); box-shadow: 0 4px 0 #172b37; }
 .start-game-button.bau-start { color: #fff3da; background: linear-gradient(120deg, #ad4b35, #76271f); box-shadow: 0 4px 0 #4e1b18; }
+.start-game-button.loto-start { color: #f7ead4; background: linear-gradient(120deg, #456c54, #264536); box-shadow: 0 4px 0 #183323; }
 .start-game-button:not(:disabled):hover { filter: brightness(1.05); transform: translateY(-1px); }
 .start-game-button span { font-size: 1.2rem; }
 .host-wait { margin: 12px 0 0; color: #856d59; font-size: .79rem; text-align: center; }

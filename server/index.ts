@@ -5,6 +5,7 @@ import { RoomEngine, RoomError, publicRoom } from "./room-engine.ts";
 import type { TycoonAction } from "./tycoon-engine.ts";
 import { wolfViewFor, type WolfAction } from "./wolf-engine.ts";
 import { bauCuaViewFor, type BauCuaSymbol } from "./bau-cua-engine.ts";
+import { lotoViewFor } from "./loto-engine.ts";
 
 const port = Number(process.env.PORT ?? 3001);
 const host = process.env.HOST ?? "0.0.0.0";
@@ -15,6 +16,7 @@ const app = Fastify({ logger: true, bodyLimit: 16 * 1024 });
 const engine = new RoomEngine();
 const wolfTimers = new Map<string, NodeJS.Timeout>();
 const bauCuaTimers = new Map<string, NodeJS.Timeout>();
+const lotoTimers = new Map<string, NodeJS.Timeout>();
 const io = new SocketServer(app.server, {
   cors: { origin: allowedOrigins, methods: ["GET", "POST"] },
   maxHttpBufferSize: 16 * 1024,
@@ -77,6 +79,7 @@ function roomPayload(room: NonNullable<ReturnType<RoomEngine["getRoom"]>>, playe
     game: room.game,
     wolfGame: room.wolfGame && playerId ? wolfViewFor(room.wolfGame, playerId) : null,
     bauCuaGame: room.bauCuaGame && playerId ? bauCuaViewFor(room.bauCuaGame, playerId) : null,
+    lotoGame: room.lotoGame && playerId ? lotoViewFor(room.lotoGame, playerId) : null,
     selfId: playerId,
   };
 }
@@ -122,6 +125,27 @@ function scheduleBauCuaAdvance(code: string) {
   bauCuaTimers.set(code, timer);
 }
 
+function scheduleLotoAdvance(code: string) {
+  const previous = lotoTimers.get(code);
+  if (previous) clearTimeout(previous);
+  const room = engine.getRoom(code);
+  if (!room?.lotoGame || room.lotoGame.phase === "finished") {
+    lotoTimers.delete(code);
+    return;
+  }
+  const timer = setTimeout(() => {
+    lotoTimers.delete(code);
+    const advanced = engine.advanceLotoGame(code, Date.now());
+    if (advanced) {
+      if (advanced.lotoGame?.phase === "finished") advanced.status = "finished";
+      void broadcastRoom(code);
+      scheduleLotoAdvance(code);
+    }
+  }, Math.max(0, room.lotoGame.deadline - Date.now()));
+  timer.unref();
+  lotoTimers.set(code, timer);
+}
+
 function leaveRoom(socket: RoomSocket) {
   const { roomCode, playerId } = socket.data;
   if (!roomCode || !playerId) return;
@@ -132,6 +156,7 @@ function leaveRoom(socket: RoomSocket) {
   if (room) {
     void broadcastRoom(roomCode);
     scheduleWolfAdvance(roomCode);
+    scheduleLotoAdvance(roomCode);
   } else {
     const timer = wolfTimers.get(roomCode);
     if (timer) clearTimeout(timer);
@@ -139,6 +164,9 @@ function leaveRoom(socket: RoomSocket) {
     const bauCuaTimer = bauCuaTimers.get(roomCode);
     if (bauCuaTimer) clearTimeout(bauCuaTimer);
     bauCuaTimers.delete(roomCode);
+    const lotoTimer = lotoTimers.get(roomCode);
+    if (lotoTimer) clearTimeout(lotoTimer);
+    lotoTimers.delete(roomCode);
   }
 }
 
@@ -298,6 +326,34 @@ io.on("connection", (rawSocket) => {
       }
     },
   );
+
+  socket.on("loto:start", (ack?: (result: { ok: boolean; code?: string }) => void) => {
+    try {
+      const { roomCode, playerId } = socket.data;
+      if (!roomCode || !playerId) throw new RoomError("room_not_found");
+      engine.startLotoGame(roomCode, playerId);
+      void broadcastRoom(roomCode);
+      scheduleLotoAdvance(roomCode);
+      ack?.({ ok: true });
+    } catch (error) {
+      sendError(socket, error);
+      ack?.({ ok: false, code: failureCode(error) });
+    }
+  });
+
+  socket.on("loto:claim", (ack?: (result: { ok: boolean; code?: string }) => void) => {
+    try {
+      const { roomCode, playerId } = socket.data;
+      if (!roomCode || !playerId) throw new RoomError("room_not_found");
+      engine.claimLotoWin(roomCode, playerId);
+      void broadcastRoom(roomCode);
+      scheduleLotoAdvance(roomCode);
+      ack?.({ ok: true });
+    } catch (error) {
+      sendError(socket, error);
+      ack?.({ ok: false, code: failureCode(error) });
+    }
+  });
 
   socket.on("room:leave", () => leaveRoom(socket));
   socket.on("disconnect", () => leaveRoom(socket));

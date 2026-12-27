@@ -7,6 +7,8 @@ import type { WolfView } from "./wolf-types";
 import BauCuaGameView from "./BauCuaGameView";
 import type { BauCuaSymbol } from "../server/bau-cua-engine";
 import type { BauCuaView } from "./bau-cua-types";
+import LotoGameView from "./LotoGameView";
+import type { LotoView } from "./loto-types";
 
 type Player = { id: string; name: string; joinedAt: number };
 type Message = { id: string; playerId: string; playerName: string; text: string; sentAt: number };
@@ -18,6 +20,7 @@ type Room = {
   game: TycoonState | null;
   wolfGame: WolfView | null;
   bauCuaGame: BauCuaView | null;
+  lotoGame: LotoView | null;
 };
 type RoomError = { code: string };
 
@@ -43,7 +46,7 @@ const errorText: Record<string, string> = {
   set_incomplete: "Cần sở hữu đủ khu phố trước khi nâng cấp.",
   build_order: "Hãy xây đồng đều giữa các ô trong cùng khu phố.",
   max_houses: "Ô đất đã đạt giới hạn nâng cấp.",
-  wrong_game: "Phòng này không có ván Ma Sói.",
+  wrong_game: "Không tìm thấy ván phù hợp trong phòng.",
   invalid_target: "Mục tiêu không hợp lệ.",
   wrong_role: "Vai trò của bạn không thể thực hiện hành động này.",
   wrong_phase: "Hành động không hợp lệ trong giai đoạn này.",
@@ -52,12 +55,13 @@ const errorText: Record<string, string> = {
   invalid_players: "Số người chơi không hợp lệ cho trò này.",
   invalid_random_source: "Không thể tạo kết quả ngẫu nhiên.",
   invalid_prediction: "Hãy chọn từ 1 đến 6 linh vật hợp lệ.",
+  card_incomplete: "Bảng của bạn chưa đủ 15 số đã được gọi.",
   player_inactive: "Bạn đã rời khỏi ván này.",
   internal_error: "Có lỗi máy chủ. Hãy thử lại.",
 };
 
 export default function App() {
-  const socket = useMemo<Socket>(() => io({ autoConnect: false }), []);
+  const socket = useMemo<Socket>(() => io(import.meta.env.VITE_SERVER_URL || undefined, { autoConnect: false }), []);
   const [name, setName] = useState("");
   const [code, setCode] = useState("");
   const [room, setRoom] = useState<Room | null>(null);
@@ -178,6 +182,22 @@ export default function App() {
     });
   }
 
+  function startLotoGame() {
+    setError("");
+    socket.timeout(5000).emit("loto:start", (timeoutError: Error | null, result?: { ok: boolean; code?: string }) => {
+      if (timeoutError) setError("Máy chủ chưa phản hồi. Hãy thử lại.");
+      else if (!result?.ok) setError(errorText[result?.code ?? ""] ?? "Không thể bắt đầu Lô Tô.");
+    });
+  }
+
+  function claimLotoWin() {
+    setError("");
+    socket.timeout(5000).emit("loto:claim", (timeoutError: Error | null, result?: { ok: boolean; code?: string }) => {
+      if (timeoutError) setError("Máy chủ chưa phản hồi. Hãy thử lại.");
+      else if (!result?.ok) setError(errorText[result?.code ?? ""] ?? "Máy chủ chưa xác nhận bảng thắng.");
+    });
+  }
+
   function leaveRoom() {
     socket.emit("room:leave");
     setRoom(null);
@@ -231,6 +251,17 @@ export default function App() {
           onMessage={sendRoomMessage}
           onLeave={leaveRoom}
         />
+      ) : room?.lotoGame ? (
+        <LotoGameView
+          code={room.code}
+          game={room.lotoGame}
+          selfId={selfId}
+          messages={messages}
+          error={error}
+          onClaim={claimLotoWin}
+          onMessage={sendRoomMessage}
+          onLeave={leaveRoom}
+        />
       ) : room ? (
         <section className="room-view" aria-labelledby="room-heading">
           <div className="room-head">
@@ -241,7 +272,7 @@ export default function App() {
             <section className="players-panel panel">
               <p className="eyebrow">PHÒNG CHỜ</p>
               <h1 id="room-heading">Bạn bè đã đến</h1>
-              <p className="muted">{room.players.length} người trong phòng · tối đa 16</p>
+              <p className="muted">{room.players.length} người trong phòng · tối đa 20</p>
               <ul className="player-list">
                 {room.players.map((player, index) => (
                   <li key={player.id}>
@@ -253,7 +284,7 @@ export default function App() {
               </ul>
               <div className="waiting-note">
                 <span className="waiting-ring" aria-hidden="true" />
-                <p>Chọn Cờ Tỷ Phú, Ma Sói hoặc Bầu Cua.<br /><b>Mọi người đã sẵn sàng thì bắt đầu ván.</b></p>
+                <p>Chọn một trò chơi rồi mời bạn bè cùng chơi.<br /><b>Mọi người đã sẵn sàng thì bắt đầu ván.</b></p>
               </div>
               {room.hostId === selfId ? (
                 <div className="start-game-options">
@@ -267,6 +298,10 @@ export default function App() {
                   </button>
                   <button className="start-game-button bau-start" disabled={room.players.length < 2 || room.players.length > 10 || !connected} onClick={startBauCuaGame}>
                     Bầu Cua · {room.players.length > 10 ? "tối đa 10 người" : "Bắt đầu"}
+                    <span aria-hidden="true">→</span>
+                  </button>
+                  <button className="start-game-button loto-start" disabled={room.players.length < 2 || room.players.length > 20 || !connected} onClick={startLotoGame}>
+                    Lô Tô · {room.players.length < 2 ? "chờ thêm người" : "Bắt đầu"}
                     <span aria-hidden="true">→</span>
                   </button>
                 </div>
@@ -296,7 +331,7 @@ export default function App() {
             <div className="hero-copy">
               <p className="eyebrow">SẢNH BẠN BÈ</p>
               <h1 id="welcome-heading">Tết vui,<br /><em>chơi cùng nhau.</em></h1>
-              <p className="hero-lead">Tạo phòng riêng, gửi mã cho bạn bè. Chọn Cờ Tỷ Phú hoặc Ma Sói Standard để bắt đầu ván online.</p>
+              <p className="hero-lead">Tạo phòng riêng, gửi mã cho bạn bè. Chọn Cờ Tỷ Phú, Ma Sói, Bầu Cua hoặc Lô Tô để chơi cùng nhau.</p>
               <div className="coin-note"><span className="coin" aria-hidden="true">Đ</span><span>Đồng chỉ là điểm ảo.<br /><b>Không cược, không nạp, không rút.</b></span></div>
             </div>
             <div className="hero-art" aria-hidden="true">
