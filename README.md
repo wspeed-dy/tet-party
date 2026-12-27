@@ -21,7 +21,7 @@ Phòng, ván và 200 tin nhắn gần nhất lưu tạm trong RAM; dữ liệu m
 
 Supabase chưa được nối vào gameplay hiện tại; tạo project Supabase không tự host trang web hay Socket.IO. Có thể public bản chơi thử bằng một dịch vụ web tĩnh (ví dụ Vercel) và một Node Web Service hỗ trợ WebSocket (ví dụ Render). Backend vẫn giữ phòng/ván trong RAM, nên restart sẽ làm mất các phòng.
 
-- Backend: build `npm install && npm run build`, start `npm run start`, health check `/api/health`.
+- Backend: build `npm install --include=dev && npm run build`, start `npm run start`, health check `/api/health`.
 - Backend environment: `CLIENT_ORIGIN=https://<domain-web>` (không có dấu `/` cuối).
 - Frontend build: `npm run build`, output `dist`.
 - Frontend environment lúc build: `VITE_SERVER_URL=https://<domain-backend>`.
